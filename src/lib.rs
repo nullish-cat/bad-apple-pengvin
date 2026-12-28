@@ -189,6 +189,36 @@ struct Card {
     at: Instant,
 }
 
+/// Why the stage cannot be drawn inside the game's frames.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u32)]
+enum Bar {
+    None,
+    /// PengVIn hands out no frames: no external upscaler is on.
+    Upscaler,
+    Version,
+    Camera,
+    /// The renderer refused; the log has its words.
+    Refused,
+}
+
+impl Bar {
+    fn of(i: u32) -> Self {
+        [Self::None, Self::Upscaler, Self::Version, Self::Camera, Self::Refused][i.min(4) as usize]
+    }
+
+    /// For the player, when the stage is not shown because of it.
+    fn text(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Upscaler => "Turn on FSR, DLSS or XeSS to see the stage, or choose another view",
+            Self::Version => "Not made for this version of the game: choose another view",
+            Self::Camera => "Can't find the game's camera: choose another view",
+            Self::Refused => "Can't draw in the game's picture: see the mod's log",
+        }
+    }
+}
+
 struct Shared {
     host: Host,
     dir: PathBuf,
@@ -201,6 +231,14 @@ struct Shared {
     /// The stage is being drawn inside the game's frames.
     within: AtomicBool,
     missed: AtomicU32,
+    /// The title's own upscaling call is watched, which tells each frame's jitter.
+    watched: bool,
+    /// The last time the game recorded an upscaling while the stage was to be seen.
+    upscaled: Mutex<Option<Instant>>,
+    /// The [`Bar`] that keeps the stage out of the game's frames.
+    bar: AtomicU32,
+    /// The player wants the stage over the picture where it cannot be inside.
+    over: AtomicBool,
     game: Mutex<Game>,
     handoff: Mutex<Handoff>,
     wake: Condvar,
@@ -219,6 +257,27 @@ impl Shared {
         }
     }
 
+    fn bar(&self) -> Bar {
+        Bar::of(self.bar.load(Ordering::Acquire))
+    }
+
+    /// Notes what keeps the stage out of the game's frames, and says so once.
+    fn set_bar(&self, bar: Bar) {
+        if self.bar.swap(bar as u32, Ordering::AcqRel) == bar as u32 || bar == Bar::None {
+            return;
+        }
+        let over = self.over.load(Ordering::Acquire);
+        self.log(&format!("bad-apple-3d: the stage cannot be inside the world ({bar:?}): {}", if over { "drawn over the picture" } else { "not shown" }));
+        if !over {
+            self.host.toast(&format!("Bad Apple 3D: {}", bar.text()), 7000);
+        }
+    }
+
+    /// Whether the film waits because its stage cannot be shown.
+    fn waits(&self, view: View) -> bool {
+        view == View::World && !self.over.load(Ordering::Acquire) && self.bar() != Bar::None
+    }
+
     /// Whether the picture should be on screen now; stops clock and sound while the game is paused.
     fn showing(&self, game: &mut Game) -> bool {
         if game.live && game.ticked.is_none_or(|t| t.elapsed() > STALE) {
@@ -232,8 +291,9 @@ impl Shared {
     fn provide(&self, w: u32, h: u32, out: &mut ExternalOverlayFrame) -> bool {
         let showing = {
             let mut game = lock(&self.game);
-            // Inside the game's own frame it needs no overlay.
-            self.showing(&mut game) && !(game.view == View::World && self.within.load(Ordering::Acquire))
+            // Inside the game's own frame it needs no overlay, and otherwise only if the player wants one.
+            let inside = self.within.load(Ordering::Acquire) || !self.over.load(Ordering::Acquire);
+            self.showing(&mut game) && !(game.view == View::World && inside)
         };
         let mut hand = lock(&self.handoff);
         hand.output = [w, h];
@@ -287,6 +347,7 @@ impl Shared {
             }
             return;
         };
+        *lock(&self.upscaled) = Some(Instant::now());
         let size = [frame.color_width, frame.color_height];
         let (Some(load), Some((jitter, of))) = (frame.get_device_proc_addr, told) else { return };
         if of != size || size.contains(&0) || [frame.color_image, frame.depth_image, frame.motion_image].contains(&0) || frame.cmd == 0 {
@@ -389,6 +450,8 @@ impl Shared {
                     stopped = Instant::now();
                 }
                 if !self.showing(&mut game) {
+                    // The next Play may try again.
+                    barred &= game.play != Play::Stopped;
                     drop(game);
                     // What was in the making is old by the time it shows again.
                     if gpu.as_mut().is_some_and(|card| card.settle().is_err()) {
@@ -428,6 +491,7 @@ impl Shared {
                         match self.ready_inside(film, &card, seconds, &mut posed, &mut bent) {
                             Ok(()) => {
                                 self.within.store(true, Ordering::Release);
+                                self.set_bar(Bar::None);
                                 if since.elapsed() > KEPT {
                                     gpu = None;
                                 }
@@ -450,11 +514,27 @@ impl Shared {
                         }
                         continue;
                     }
-                    if since.elapsed() < PATIENCE {
+                    // Longer where the player would be told off for a mere hitch.
+                    if since.elapsed() < if self.over.load(Ordering::Acquire) { PATIENCE } else { PATIENCE * 2 } {
                         continue;
                     }
                 }
                 self.within.store(false, Ordering::Release);
+                if game.view == View::World {
+                    let lately = |at: &Mutex<Option<Instant>>| lock(at).is_some_and(|t| t.elapsed() < PATIENCE);
+                    let bar = match () {
+                        () if barred => Bar::Refused,
+                        () if !self.watched => Bar::Version,
+                        () if lately(&self.upscaled) => Bar::Camera,
+                        () => Bar::Upscaler,
+                    };
+                    self.set_bar(bar);
+                    if !self.over.load(Ordering::Acquire) {
+                        continue;
+                    }
+                } else {
+                    self.set_bar(Bar::None);
+                }
                 let height = game.height.min(output[1]).max(16) & !1;
                 let size = [(height as f32 * aspect).round() as u32 & !1, height];
                 let stage = match game.view {
@@ -557,14 +637,12 @@ fn orbit_stage(orbit: &Orbit, seconds: f64, aspect: f32) -> Stage {
 struct BadApple {
     shared: Arc<Shared>,
     worker: Mutex<Option<JoinHandle<()>>>,
-    settings: [AtomicU32; 4],
+    settings: [AtomicU32; 5],
     menu: Mutex<Menu>,
     /// What the menu asked for; the script tick does it.
     asked: Mutex<Vec<Act>>,
     menu_action: AtomicU32,
     frame_hook: AtomicU64,
-    /// The title's own upscaling call is watched, which tells each frame's jitter.
-    watched: bool,
     fov_native: std::sync::OnceLock<u64>,
 }
 
@@ -572,6 +650,7 @@ const SOUND: usize = 0;
 const VIEW: usize = 1;
 const SIZE: usize = 2;
 const DETAIL: usize = 3;
+const OVER: usize = 4;
 const HEIGHTS: [u32; 3] = [720, 1080, 1440];
 const HEIGHT_NAMES: [&str; 3] = ["720", "1080", "1440"];
 const WIDTH_NAMES: [&str; 3] = ["Small (6 m)", "Medium (12 m)", "Large (24 m)"];
@@ -721,7 +800,7 @@ impl NativeMod for BadApple {
         // SAFETY: the host checks that this very call is there; `jitter` lives as long as the process.
         let watched = unsafe { host.hooks().stage_call(base + UPSCALE_CALL, base + UPSCALE, Some(jitter), None, 0, None, false) };
         if !watched {
-            host.log(LogLevel::Warn, "bad-apple-3d: another version of the game: the stage is drawn over the picture");
+            host.log(LogLevel::Warn, "bad-apple-3d: another version of the game: the stage cannot stand in its world");
         }
         Ok(Self {
             shared: Arc::new(Shared {
@@ -733,6 +812,10 @@ impl NativeMod for BadApple {
                 card: Mutex::new(None),
                 within: AtomicBool::new(false),
                 missed: AtomicU32::new(0),
+                watched,
+                upscaled: Mutex::new(None),
+                bar: AtomicU32::new(0),
+                over: AtomicBool::new(false),
                 game: Mutex::new(game),
                 handoff: Mutex::default(),
                 wake: Condvar::new(),
@@ -745,7 +828,6 @@ impl NativeMod for BadApple {
             asked: Mutex::default(),
             menu_action: AtomicU32::new(0),
             frame_hook: AtomicU64::new(0),
-            watched,
             fov_native: std::sync::OnceLock::new(),
         })
     }
@@ -766,6 +848,14 @@ impl NativeMod for BadApple {
             ),
             cfg.register_choice("size", "Stage size", "How wide the stage in the world is.", &WIDTH_NAMES, 1, None, user),
             cfg.register_choice("detail", "Resolution", "Lines the scene is drawn with.", &HEIGHT_NAMES, 1, None, user),
+            cfg.register_bool(
+                "overlay",
+                "Stage over the picture",
+                "The stage can only stand inside the world with FSR, DLSS or XeSS. Without them it is not shown, unless this is on: then it is drawn over everything, without the world's light.",
+                false,
+                None,
+                user,
+            ),
         ];
         for (slot, id) in self.settings.iter().zip(ids) {
             slot.store(id.ok_or("a setting was refused")?, Ordering::Release);
@@ -789,7 +879,7 @@ impl NativeMod for BadApple {
             }
         });
         *lock(&self.worker) = Some(worker.map_err(|e| e.to_string())?);
-        if self.watched {
+        if self.shared.watched {
             let hook = host.world().register_pre_upscale(upscaling, Arc::as_ptr(&self.shared) as usize);
             self.frame_hook.store(hook.unwrap_or(0), Ordering::Release);
         }
@@ -814,6 +904,7 @@ impl NativeMod for BadApple {
         for act in asked {
             self.act(game, act);
         }
+        shared.over.store(cfg.get_bool(self.setting(OVER)), Ordering::Release);
         let view = View::of(cfg.get_choice(self.setting(VIEW)));
         game.ticked = Some(Instant::now());
         game.height = HEIGHTS[cfg.get_choice(self.setting(DETAIL)).min(2) as usize];
@@ -848,7 +939,7 @@ impl NativeMod for BadApple {
         if game.clock.now() >= LENGTH {
             self.act(game, (Row::Stop, 0));
         }
-        let playing = live && game.play == Play::Playing && shared.ready.load(Ordering::Acquire);
+        let playing = live && game.play == Play::Playing && shared.ready.load(Ordering::Acquire) && !shared.waits(view);
         if playing && game.clock.since.is_none() {
             game.clock.since = Some(Instant::now());
         } else if !playing && game.clock.since.is_some() {
@@ -900,15 +991,17 @@ impl NativeMod for BadApple {
         let status = match play {
             _ if self.shared.failed.load(Ordering::Acquire) => "Stopped working: see the mod's log".to_owned(),
             Play::Stopped => "Stopped".to_owned(),
+            Play::Playing if self.shared.waits(view) => format!("Waiting   {time}"),
             Play::Playing if !self.shared.ready.load(Ordering::Acquire) => "Loading".to_owned(),
             Play::Playing => format!("Playing   {time}"),
             Play::Paused => format!("Paused   {time}"),
         };
-        let over = view == View::World
-            && play != Play::Stopped
-            && self.shared.ready.load(Ordering::Acquire)
-            && !self.shared.within.load(Ordering::Acquire);
-        let note = over.then_some("Turn on FSR, DLSS or XeSS to have the stage stand inside the world");
+        let note = match self.shared.bar() {
+            _ if view != View::World || play == Play::Stopped => None,
+            Bar::None => None,
+            Bar::Upscaler if !self.shared.waits(view) => Some("Turn on FSR, DLSS or XeSS to have the stage stand inside the world"),
+            bar => Some(bar.text()),
+        };
         let key = self.shared.host.actions_ext().format_binding(self.menu_action.load(Ordering::Acquire));
         let foot = format!("Arrows and Enter   {} closes", key.as_deref().unwrap_or("Esc"));
         let cfg = self.shared.host.config();

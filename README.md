@@ -36,14 +36,17 @@ mod's menu has the keys. It goes on where it was afterwards, and stops at the en
 ## Good to know
 
 - The stage is part of the world **as long as FSR, DLSS or XeSS is on** in PengVIn's settings: only
-  then does PengVIn let mods draw into the game's frame. With `upscaler` at `off` or `title` it is
-  drawn over the picture instead, unlit and in front of everything, and the menu says so.
+  then does PengVIn let mods draw into the game's frame. With `upscaler` at `off` or `title` (which is
+  PengVIn's default) the stage is not shown: the film waits, and the menu says why. The two
+  full-screen views work without an upscaler.
+- **Stage over the picture**, off by default in PengVIn's settings for the mod, draws the stage anyway
+  where it cannot stand inside the world: unlit, and in front of everything.
 - It is drawn after the game's own lighting: the stage throws a shadow on the world, but the world
   throws none on the stage, lamps and headlights do not reach it, and mirrors and water do not show
   it. You can walk through it. At night it is as dark as what is around it.
 - In the pause menu the film stops, but the game's blurred still behind the menu shows the stage.
 - Where the game keeps a frame's camera is known for the version of the game this was made with. After
-  a game update the mod checks what it finds, and draws over the picture if it does not fit.
+  a game update the mod checks what it finds, and does not show the stage if it does not fit.
 - After a trip of more than 200 m from the stage it is set up again where you are.
 - The game's frame rate matters most. With `upscaler = "off"` the game draws its full output size
   (up to 4K) and `render_scale` does nothing; `upscaler = "title"` makes it count.

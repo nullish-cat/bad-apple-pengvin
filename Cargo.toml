@@ -1,6 +1,6 @@
 [package]
 name = "bad-apple-3d"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 publish = false
 description = "Plays Bad Apple!! as live 3D geometry on the graphics card, as the film or as a stage in the game world."
