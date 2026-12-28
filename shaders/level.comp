@@ -1,0 +1,33 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define LEVEL
+#include "common.glsl"
+#include "inside.glsl"
+layout(local_size_x=1) in;
+// How bright white is in this light, judged by the ground: the game's picture has no fixed scale.
+void main(){
+    const ivec2 grid=ivec2(48,27);
+    float sum=0.,count=0.;
+    for(int y=grid.y/3;y<grid.y;y++)for(int x=0;x<grid.x;x++){
+        ivec2 at=ivec2((vec2(x,y)+.5)/vec2(grid)*ex.size.xy);
+        float away=ex.ahead.w/max(texelFetch(thedepth,at,0).x,1e-7);
+        if(away<3.||away>150.)continue;
+        float l=dot(texelFetch(thecolor,at,0).rgb,vec3(.2126,.7152,.0722));
+        if(!(l>=0.&&l<1e5))continue;
+        sum+=log(l+1e-4);count+=1.;
+    }
+    vec4 sky=vec4(0);
+    for(int y=0;y<grid.y;y++)for(int x=0;x<grid.x;x++){
+        ivec2 at=ivec2((vec2(x,y)+.5)/vec2(grid)*ex.size.xy);
+        vec3 c=texelFetch(thecolor,at,0).rgb;
+        if(texelFetch(thedepth,at,0).x<1e-6&&all(greaterThanEqual(c,vec3(0)))&&all(lessThan(c,vec3(1e5))))sky+=vec4(c,1);
+    }
+    float l=dot(sky.rgb,vec3(.2126,.7152,.0722));
+    if(sky.w>20.&&l>0.){
+        vec3 tint=clamp(sky.rgb/l,vec3(.4),vec3(2.5));
+        lv.sky=vec4(lv.sky.w>.5?mix(lv.sky.rgb,tint,.04):tint,1);
+    }
+    if(count<40.)return;
+    float white=exp(sum/count)*4.8;
+    lv.white=lv.white>0.&&fr.look.w<.5?mix(lv.white,white,.06):white;
+}

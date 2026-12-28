@@ -1,0 +1,28 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "comp.glsl"
+// 0 lead, 1-5 echoes, 6 arc matte, 7 far field, 8-10 halos, 11 scratch, 12 result, 13 glow, 14 far blurred
+void main(){
+    ivec2 at=ivec2(gl_GlobalInvocationID.xy),size=SIZE;
+    if(any(greaterThanEqual(at,size)))return;
+    vec2 uv=(vec2(at)+.5)/vec2(size);
+    float v=texelFetch(tex[0],at,0).r;
+    if(DOF>0.){
+        float far=texelFetch(tex[7],at,0).r;
+        v=max(max(0.,v-far),texelFetch(tex[14],at,0).r);
+    }
+    if(HALO!=0.){
+        float g=(.773*texelFetch(tex[8],at,0).r+.646*texelFetch(tex[9],at,0).r+.083*texelFetch(tex[10],at,0).r)*abs(HALO);
+        v=clamp(v+(HALO<0.?-v:1.-v)*g,0.,1.);
+    }
+    if(WAVE.z>0.){
+        vec2 q=(uv-WAVE.xy)*vec2(512,384);q*=q;
+        v+=(1.-v)*(.37*exp(-q.x/108.-q.y/12.)+.143*exp(-q.x/324.-q.y/61.))*WAVE.z;
+    }
+    for(int i=0;i<ECOUNT;i++){
+        float e=texelFetch(tex[1+i],at,0).r,k=EALPHA(i);
+        bool light=EMODE==1||(EMODE==3&&at.y>=size.y/2);
+        v=light?max(v,e*k):min(v,1.-(1.-e)*k);
+    }
+    imageStore(img[12],at,vec4(invert(v,uv,float(size.y))));
+}

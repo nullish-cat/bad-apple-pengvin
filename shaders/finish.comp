@@ -1,0 +1,11 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "comp.glsl"
+void main(){
+    ivec2 at=ivec2(gl_GlobalInvocationID.xy),size=SIZE,out_size=imageSize(target);
+    if(any(greaterThanEqual(at,out_size)))return;
+    ivec2 q=at-(out_size-size)/2;float v=0.;
+    if(all(greaterThanEqual(q,ivec2(0)))&&all(lessThan(q,size)))
+        v=clamp(lunar(texelFetch(tex[12],q,0).r,(vec2(q)+.5)/vec2(size)),0.,1.);
+    imageStore(target,at,vec4(vec3(v),1));
+}
