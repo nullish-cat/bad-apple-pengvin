@@ -1,8 +1,10 @@
 # Bad Apple in 3D
 
-Bad Apple!!, all 3:39 of it, as live 3D geometry in the game. No video is played: every frame the
-mod poses the models and draws them on the graphics card, with the music in time. The stage in the
-world is drawn into the game's own frame, so the game's light, people and cars go with it.
+Bad Apple!!, all 3:39 of it, as live 3D geometry in the game. No video is played, and nothing is drawn
+over the game's picture: every moment of the film is built as a real model, which the game itself
+draws, lights and shadows like anything else in its world, with the music in time.
+
+It works with any upscaler, or with none.
 
 By nullishcat.
 
@@ -20,49 +22,45 @@ controller button added, in PengVIn's settings for the mod.
 | Put the stage here | Sets the stage up in front of the camera |
 | Stage size | 6, 12 or 24 m wide |
 | Music | On or off |
-| Resolution | 720, 1080 or 1440 lines, for the two full-screen views |
 
-The film pauses and hides by itself in the game's pause menu, on loading screens and while another
-mod's menu has the keys. It goes on where it was afterwards, and stops at the end.
+The film pauses by itself in the game's pause menu, on loading screens and while another mod's menu
+has the keys. It goes on where it was afterwards, and stops at the end.
 
 ## Views
 
-- **In the world**: a stage standing in the game world, lit by its sun and moon, with a shadow on the
-  ground. Walk or drive around it and look in from any side.
-- **The film**: the film as it was shot, full screen: silhouettes, echoes, glow and all.
-- **Around the stage**: the stage alone, full screen, with the camera circling it. Arrow keys turn
-  it (while the menu is closed), Page Up / Page Down move closer or away.
+- **In the world**: a stage standing in the game world. Walk or drive around it and look in from any
+  side.
+- **The film**: the same stage high above the ground, with the game's camera right in front of it, so
+  that the film fills the screen.
+- **Around the stage**: the game's camera circles the stage. Arrow keys turn it (while the menu is
+  closed), Page Up / Page Down move closer or away.
 
 ## Good to know
 
-- The stage is part of the world **as long as FSR, DLSS or XeSS is on** in PengVIn's settings: only
-  then does PengVIn let mods draw into the game's frame. With `upscaler` at `off` or `title` (which is
-  PengVIn's default) the stage is not shown: the film waits, and the menu says why. The two
-  full-screen views work without an upscaler.
-- **Stage over the picture**, off by default in PengVIn's settings for the mod, draws the stage anyway
-  where it cannot stand inside the world: unlit, and in front of everything.
-- It is drawn after the game's own lighting: the stage throws a shadow on the world, but the world
-  throws none on the stage, lamps and headlights do not reach it, and mirrors and water do not show
-  it. You can walk through it. At night it is as dark as what is around it.
-- In the pause menu the film stops, but the game's blurred still behind the menu shows the stage.
-- Where the game keeps a frame's camera is known for the version of the game this was made with. After
-  a game update the mod checks what it finds, and does not show the stage if it does not fit.
+- The stage has the light of the place and the hour. A lamp in front of it keeps the film visible at
+  night, and shines on what is near.
+- It is a model only, without collision: you can walk and drive through it.
+- It is left out of the game's ray tracing, which would cost most of the frame rate: ray-traced
+  reflections and bounced light do not know of it.
+- The model is a new one 30 times a second, and the game is not told how it moved. Its anti-aliasing
+  can leave edges in fast motion a little rough or smeared.
+- Of the film's effects only the glow round the candles and the moon is there, painted on the wall behind
+  them. Its blur and echoes are not.
 - After a trip of more than 200 m from the stage it is set up again where you are.
-- The game's frame rate matters most. With `upscaler = "off"` the game draws its full output size
-  (up to 4K) and `render_scale` does nothing; `upscaler = "title"` makes it count.
-- It needs a Vulkan 1.3 card.
+- It relies on how the game keeps its models in memory, in the version of the game it was made with
+  (1.0.2.1). In any other version it does not start, and the menu says so.
 
 ## How it works
 
-The models, shape keys, cameras and per-frame effects of the source project are baked into
-`assets/film.zst`. `src/film.rs` poses them. `src/inside.rs` draws the stage in the world: before
-the game's frame is upscaled, on the game's own device, with that frame's camera and jitter, against
-its depth and with motion vectors. `src/gpu.rs` draws the full-screen views on a Vulkan device of the
-mod's own, `src/view.rs` has the cameras, `src/menu.rs` the menu and `src/lib.rs` the mod itself. `tools/` has the scripts that baked the
-data from the Blender file; their paths are those of the machine they ran on.
+The models, shape keys and cameras of the source project are baked into `assets/film.zst`, which
+`src/film.rs` poses. `src/solid.rs` turns each moment into the small clusters of triangles that the
+game's renderer takes. The game is asked for an ordinary prop (`src/stage.rs`), whose model is
+exchanged for the film's (`src/body.rs`, `src/paint.rs`) and gets its own back when the film stops; no
+file of the game is changed. `src/game.rs` has what is known of the game, `src/menu.rs` the menu and
+`src/lib.rs` the mod itself. `tools/` has the scripts that baked the data from the Blender file; their
+paths are those of the machine they ran on.
 
     cargo +1.100.1 build --release --lib     # then copy target/release/libbad_apple_3d.so here
-    shaders/build.sh                         # only after changing a shader
 
 ## Credits
 

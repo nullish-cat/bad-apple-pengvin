@@ -15,15 +15,14 @@ pub enum Row {
     Place,
     Size,
     Music,
-    Detail,
 }
 
-pub const ROWS: [Row; 8] = [Row::Play, Row::Restart, Row::Stop, Row::View, Row::Place, Row::Size, Row::Music, Row::Detail];
+pub const ROWS: [Row; 7] = [Row::Play, Row::Restart, Row::Stop, Row::View, Row::Place, Row::Size, Row::Music];
 
 impl Row {
     /// Whether left and right change it.
     pub fn turns(self) -> bool {
-        matches!(self, Self::View | Self::Size | Self::Music | Self::Detail)
+        matches!(self, Self::View | Self::Size | Self::Music)
     }
 }
 
@@ -102,15 +101,12 @@ impl Menu {
     }
 
     /// `value` gives a row's label and, where it has one, its setting.
-    pub fn draw(&self, s: &Overlay, status: &str, note: Option<&str>, foot: &str, value: impl Fn(Row) -> (&'static str, String)) {
+    pub fn draw(&self, s: &Overlay, status: &str, foot: &str, value: impl Fn(Row) -> (&'static str, String)) {
         let h = s.height;
         let (big, mid, small) = (s.text_scale(0.026), s.text_scale(0.018), s.text_scale(0.0135));
         let (pad, line) = (h * 0.022, h * 0.036);
-        let width = (h * 0.46)
-            .max(s.measure(foot, small).0 + 2.0 * pad)
-            .max(note.map_or(0.0, |n| s.measure(n, small).0 + 2.0 * pad));
-        let notes = f32::from(u8::from(note.is_some())) * h * 0.026;
-        let height = h * 0.085 + line * ROWS.len() as f32 + notes + h * 0.045;
+        let width = (h * 0.46).max(s.measure(foot, small).0 + 2.0 * pad);
+        let height = h * 0.085 + line * ROWS.len() as f32 + h * 0.045;
         let (x, y) = (h * 0.05, (h - height) * 0.5);
         s.rect(x, y, width, height, [0.02, 0.02, 0.025, 0.90], h * 0.010);
         s.rect(x, y, width, h * 0.004, [0.78, 0.10, 0.16, 1.0], 0.0);
@@ -130,11 +126,7 @@ impl Menu {
                 s.text(x + width - pad - s.measure(&set, mid).0, ry + line * 0.20, &set, mid, ink, 0);
             }
         }
-        let mut below = top + line * ROWS.len() as f32 + h * 0.010;
-        if let Some(note) = note {
-            s.text(x + pad, below, note, small, [0.95, 0.72, 0.35, 1.0], 0);
-            below += notes;
-        }
+        let below = top + line * ROWS.len() as f32 + h * 0.010;
         s.text(x + pad, below, foot, small, [0.58, 0.58, 0.63, 1.0], 0);
     }
 }

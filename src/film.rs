@@ -45,7 +45,7 @@ pub struct Mesh {
 
 /// Adds each triangle's normal, as long as its area, to its corners' in `out`.
 pub fn normals(places: &[[f32; 3]], corners: &[u32], out: &mut [[f32; 3]]) {
-    use crate::view::{add, cross, sub};
+    use crate::space::{add, cross, sub};
     for t in corners.as_chunks::<3>().0 {
         let [a, b, c] = t.map(|i| places[i as usize]);
         let n = cross(sub(b, a), sub(c, a));
@@ -65,14 +65,11 @@ pub enum Source {
 
 #[derive(Clone, Copy)]
 pub struct Draw {
-    pub first_index: u32,
-    pub indices: u32,
+    pub mesh: u32,
     pub source: Source,
     /// Object to film camera, three rows.
     pub matrix: [f32; 12],
     pub tone: f32,
-    /// Part of a glowing sword arc.
-    pub arc: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,6 +193,11 @@ impl Film {
         self.u(&self.indx)
     }
 
+    /// How many meshes there are.
+    pub fn meshes(&self) -> u32 {
+        self.mesh.len() as u32 / 6
+    }
+
     pub fn noise(&self) -> &[f32] {
         self.f(&self.nois)
     }
@@ -204,22 +206,9 @@ impl Film {
         self.strips.last().map_or(1, |s| s.last)
     }
 
-    fn mesh(&self, i: u32) -> Mesh {
+    pub fn mesh(&self, i: u32) -> Mesh {
         let m = &self.u(&self.mesh)[6 * i as usize..][..6];
         Mesh { first_vertex: m[0], vertices: m[1], first_index: m[2], indices: m[3] }
-    }
-
-    /// The normals of all vertices as they are before shape keys bend them, of any length.
-    pub fn still_normals(&self) -> Vec<[f32; 3]> {
-        let places = self.vertices().as_chunks::<3>().0;
-        let mut all = vec![[0.0; 3]; places.len()];
-        for i in 0..self.mesh.len() as u32 / 6 {
-            let m = self.mesh(i);
-            let own = m.first_vertex as usize..(m.first_vertex + m.vertices) as usize;
-            let corners = &self.indices()[m.first_index as usize..][..m.indices as usize];
-            normals(&places[own.clone()], corners, &mut all[own]);
-        }
-        all
     }
 
     /// The shot showing at `frame` (1-based, 60 a second).
@@ -311,12 +300,10 @@ impl Film {
                 }
             }
             draws.push(Draw {
-                first_index: mesh.first_index,
-                indices: mesh.indices,
+                mesh: o[0],
                 source,
                 matrix: compose(&view, &model),
                 tone: (o[1] & 0xff) as f32 / 255.0,
-                arc: o[1] >> 8 & 1 != 0,
             });
         }
     }

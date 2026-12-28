@@ -1,7 +1,7 @@
 name = "Bad Apple in 3D"
-version = "0.6.1"
+version = "0.7.0"
 abi = "1.10"
 author = "nullishcat"
-description = "Bad Apple!! as live 3D geometry: a stage in the game world you can walk around, or the film itself, drawn on the graphics card every frame."
+description = "Bad Apple!! as a live 3D model in the game world, drawn, lit and shadowed by the game itself. Works with any upscaler, or none."
 library = "libbad_apple_3d.so"
 enabled = true

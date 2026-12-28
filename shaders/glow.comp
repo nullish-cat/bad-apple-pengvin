@@ -1,9 +1,0 @@
-#version 460
-#extension GL_GOOGLE_include_directive : require
-#include "comp.glsl"
-void main(){
-    ivec2 at=ivec2(gl_GlobalInvocationID.xy);
-    if(any(greaterThanEqual(at,SIZE)))return;
-    float v=texelFetch(tex[12],at,0).r,g=texelFetch(tex[13],at,0).r;
-    imageStore(img[12],at,vec4(1.-(1.-v)*(1.-g*GLOW)));
-}

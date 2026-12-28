@@ -1,9 +1,9 @@
 [package]
 name = "bad-apple-3d"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 publish = false
-description = "Plays Bad Apple!! as live 3D geometry on the graphics card, as the film or as a stage in the game world."
+description = "Plays Bad Apple!! as a live 3D model in the game world, drawn by the game itself."
 
 [lib]
 name = "bad_apple_3d"
@@ -11,7 +11,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 pengvin-mod = { path = "third_party/pengvin-mod" }
-ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 zstd = { version = "0.13", default-features = false }
 
 [profile.release]
